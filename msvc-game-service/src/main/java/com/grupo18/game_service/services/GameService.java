@@ -9,5 +9,6 @@ public interface GameService {
 	Game findById(Long id);
 	Game save(Game juego);
 	void deleteById(Long id);
+	void archiveById(Long id);
 	Game updateById(Long id, Game juego);
 }

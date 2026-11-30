@@ -82,6 +82,7 @@ public class GameController {
 	}
 
 	@PostMapping
+	@io.swagger.v3.oas.annotations.security.SecurityRequirement(name = "bearer")
 	@Operation(summary = "Guardado del juego", description = "Método que guarda el juego en la DB")
 	@io.swagger.v3.oas.annotations.parameters.RequestBody(
 		description = "Juego a crear",
@@ -94,6 +95,7 @@ public class GameController {
 	}
 
 	@PutMapping("/{id}")
+	@io.swagger.v3.oas.annotations.security.SecurityRequirement(name = "bearer")
 	@Operation(
 		summary = "Actualizacion de juego",
 		description = "Se actualizan los datos de un juego existente"
@@ -111,8 +113,21 @@ public class GameController {
 		return ResponseEntity.status(HttpStatus.OK).body(gameService.updateById(id, juego));
 	}
 
+	@DeleteMapping("/{id}/archive")
+	@io.swagger.v3.oas.annotations.security.SecurityRequirement(name = "bearer")
+	@Operation(summary = "Eliminar juego de los listados conservando su historial")
+	@ApiResponse(responseCode = "204", description = "Registro retirado")
+	public ResponseEntity<Void> archive(@PathVariable Long id) {
+		gameService.archiveById(id);
+		return ResponseEntity.noContent().build();
+	}
+
 	@DeleteMapping("/{id}")
-	@Operation(summary = "Borrado del juego", description = "Se elimina juego de la base de datos")
+	@io.swagger.v3.oas.annotations.security.SecurityRequirement(name = "bearer")
+	@Operation(
+		summary = "Borrado del juego",
+		description = "Se desactiva el juego y se conserva su historial"
+	)
 	@ApiResponse(responseCode = "204", description = "Juego eliminado")
 	public ResponseEntity<Void> delete(
 		@Parameter(description = "ID del juego", required = true, example = "1") @PathVariable Long id

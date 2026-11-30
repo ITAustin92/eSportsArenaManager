@@ -66,6 +66,15 @@ public class AuthController {
 		return ResponseEntity.ok(authService.renovar(autenticacion.getName()));
 	}
 
+	@DeleteMapping("/me")
+	@SecurityRequirement(name = "bearer")
+	@Operation(summary = "Eliminar la propia cuenta de jugador")
+	@ApiResponse(responseCode = "204", description = "Cuenta eliminada")
+	public ResponseEntity<Void> eliminarPropia(Authentication autenticacion) {
+		authService.eliminarPropia(autenticacion.getName());
+		return ResponseEntity.noContent().build();
+	}
+
 	@GetMapping("/me")
 	@SecurityRequirement(name = "bearer")
 	@Operation(summary = "Cuenta de la sesión actual")

@@ -39,9 +39,35 @@ public class Team {
 	@Column(nullable = false)
 	private String estado;
 
+	@Version
+	@Column(nullable = false, columnDefinition = "bigint default 0")
+	@com.fasterxml.jackson.annotation.JsonProperty(
+		access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY
+	)
+	private long revision;
+
+	@Transient
+	@com.fasterxml.jackson.annotation.JsonProperty(
+		access = com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY
+	)
+	private Long expectedRevision;
+
 	@OneToMany(cascade = CascadeType.ALL, orphanRemoval = true)
 	@JoinColumn(name = "equipo_id")
 	private List<MemberTeam> miembros = new ArrayList<>();
+
+	@com.fasterxml.jackson.annotation.JsonProperty(
+		access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY
+	)
+	private java.time.Instant archivedAt;
+
+	@jakarta.validation.constraints.Size(max = 349553, message = "La foto no puede superar 256 KB")
+	@jakarta.validation.constraints.Pattern(
+		regexp = "^(?:data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2})?$",
+		message = "La foto debe ser PNG, JPEG o WebP"
+	)
+	@Column(columnDefinition = "text")
+	private String photo;
 
 	@Embedded
 	private Audit audit = new Audit();

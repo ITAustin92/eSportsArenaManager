@@ -1,6 +1,7 @@
 package com.grupo18.auth_service.clients;
 
 import com.grupo18.auth_service.security.JwtService;
+import com.grupo18.auth_service.services.PerfilCuenta;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
@@ -17,20 +18,23 @@ import org.springframework.web.server.ResponseStatusException;
 // Como el POST de usuarios exige ROLE_ADMIN, auth-service se identifica con un
 // token de servicio de corta duración que él mismo firma.
 @Component
-public class PerfilClient {
+public class PerfilClient implements PerfilCuenta {
 
 	private final RestClient restClient;
+	private final RestClient equiposClient;
 	private final JwtService jwtService;
 
 	public PerfilClient(
 		@Value("${servicios.user-service-url:http://localhost:8000}") String urlBase,
+		@Value("${servicios.team-url:${TEAM_SERVICE_URL:http://localhost:8002}}") String equiposUrl,
 		JwtService jwtService
 	) {
 		this.restClient = RestClient.builder().baseUrl(urlBase).build();
+		this.equiposClient = RestClient.builder().baseUrl(equiposUrl).build();
 		this.jwtService = jwtService;
 	}
 
-	public void exigirActivo(Long id) {
+	public String exigirActivo(Long id) {
 		try {
 			Map<?, ?> perfil = restClient
 				.get()
@@ -41,6 +45,7 @@ public class PerfilClient {
 			if (perfil == null || "INACTIVO".equals(perfil.get("estado"))) {
 				throw new ResponseStatusException(HttpStatus.FORBIDDEN, "La cuenta está desactivada");
 			}
+			return perfil.get("nombre") instanceof String nombre ? nombre : null;
 		} catch (RestClientException e) {
 			throw new ResponseStatusException(
 				HttpStatus.SERVICE_UNAVAILABLE,
@@ -49,7 +54,13 @@ public class PerfilClient {
 		}
 	}
 
-	public void desactivar(Long id) {
+	@Override
+	public void retirar(Long id) {
+		retirarDeEquipos(id);
+		desactivar(id);
+	}
+
+	private void desactivar(Long id) {
 		try {
 			restClient
 				.delete()
@@ -61,6 +72,23 @@ public class PerfilClient {
 			throw new ResponseStatusException(
 				HttpStatus.SERVICE_UNAVAILABLE,
 				"No se pudo desactivar el perfil asociado"
+			);
+		}
+	}
+
+	private void retirarDeEquipos(Long id) {
+		try {
+			equiposClient
+				.delete()
+				.uri("/api/v1/teams/members/{id}", id)
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtService.generarTokenServicio())
+				.retrieve()
+				.toBodilessEntity();
+		} catch (RestClientException e) {
+			throw new ResponseStatusException(
+				HttpStatus.SERVICE_UNAVAILABLE,
+				"No se pudo retirar al jugador de sus equipos",
+				e
 			);
 		}
 	}

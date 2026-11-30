@@ -10,6 +10,7 @@ import com.grupo18.tournament_service.repositories.TournamentRepository;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,11 +27,44 @@ public class TournamentServiceImpl implements TournamentService {
 	@Autowired
 	private UserClient userClient;
 
+	@Autowired
+	private com.grupo18.tournament_service.repositories.TournamentBannerRepository bannerRepository;
+
+	@Transactional(readOnly = true)
+	@Override
+	public com.grupo18.tournament_service.models.TournamentBanner getBanner(Long id) {
+		return bannerRepository
+			.findById(id)
+			.orElseThrow(() ->
+				new org.springframework.web.server.ResponseStatusException(
+					HttpStatus.NOT_FOUND,
+					"El torneo no tiene banner"
+				)
+			);
+	}
+
+	private void guardarBanner(Tournament torneo, String imagen) {
+		if (imagen == null) {
+			return;
+		}
+		if (imagen.isEmpty()) {
+			bannerRepository.deleteById(torneo.getTournamentId());
+			torneo.setHasBanner(false);
+			return;
+		}
+		bannerRepository.save(BannerImage.parse(torneo.getTournamentId(), imagen));
+		torneo.setHasBanner(true);
+	}
+
 	@Transactional(readOnly = true)
 	@Override
 	public List<Tournament> findAll() {
 		log.info("Obteniendo listado completo de torneos");
-		List<Tournament> torneos = this.tournamentRepository.findAll();
+		List<Tournament> torneos = this.tournamentRepository
+			.findAll()
+			.stream()
+			.filter(item -> item.getArchivedAt() == null)
+			.toList();
 		log.info("Se encontraron {} torneo(s) en total", torneos.size());
 		return torneos;
 	}
@@ -49,7 +83,11 @@ public class TournamentServiceImpl implements TournamentService {
 	@Override
 	public List<Tournament> findByGameId(Long gameId) {
 		log.info("Buscando torneos del juego ID: {}", gameId);
-		List<Tournament> torneos = this.tournamentRepository.findByGameId(gameId);
+		List<Tournament> torneos = this.tournamentRepository
+			.findByGameId(gameId)
+			.stream()
+			.filter(item -> item.getArchivedAt() == null)
+			.toList();
 		log.info("Se encontraron {} torneo(s) para juego ID: {}", torneos.size(), gameId);
 		return torneos;
 	}
@@ -58,7 +96,11 @@ public class TournamentServiceImpl implements TournamentService {
 	@Override
 	public List<Tournament> findByOrganizerId(Long organizerId) {
 		log.info("Buscando torneos del organizador ID: {}", organizerId);
-		List<Tournament> torneos = this.tournamentRepository.findByOrganizerId(organizerId);
+		List<Tournament> torneos = this.tournamentRepository
+			.findByOrganizerId(organizerId)
+			.stream()
+			.filter(item -> item.getArchivedAt() == null)
+			.toList();
 		log.info("Se encontraron {} torneo(s) del organizador ID: {}", torneos.size(), organizerId);
 		return torneos;
 	}
@@ -67,7 +109,11 @@ public class TournamentServiceImpl implements TournamentService {
 	@Override
 	public List<Tournament> findByState(String state) {
 		log.info("Buscando torneos con estado: '{}'", state);
-		List<Tournament> torneos = this.tournamentRepository.findByState(state);
+		List<Tournament> torneos = this.tournamentRepository
+			.findByState(state)
+			.stream()
+			.filter(item -> item.getArchivedAt() == null)
+			.toList();
 		log.info("Se encontraron {} torneo(s) con estado '{}'", torneos.size(), state);
 		return torneos;
 	}
@@ -163,6 +209,7 @@ public class TournamentServiceImpl implements TournamentService {
 
 		validarEstadoYPlazo(tournament);
 		Tournament saved = this.tournamentRepository.save(tournament);
+		guardarBanner(saved, tournament.getBanner());
 		log.info(
 			"Torneo '{}' creado exitosamente con ID: {}",
 			saved.getName(),
@@ -179,6 +226,12 @@ public class TournamentServiceImpl implements TournamentService {
 		return this.tournamentRepository
 			.findById(id)
 			.map(element -> {
+				if (element.getArchivedAt() != null) {
+					throw new org.springframework.web.server.ResponseStatusException(
+						HttpStatus.CONFLICT,
+						"El registro está eliminado"
+					);
+				}
 				if (
 					!element.getName().equals(tournament.getName()) &&
 					this.tournamentRepository.findByName(tournament.getName()).isPresent()
@@ -206,9 +259,13 @@ public class TournamentServiceImpl implements TournamentService {
 				element.setEndDate(tournament.getEndDate());
 				element.setState(tournament.getState());
 				element.setMaxParticipants(tournament.getMaxParticipants());
+				if (tournament.getClosePreviousDay() != null) {
+					element.setClosePreviousDay(tournament.getClosePreviousDay());
+				}
 				element.setRegistrationDeadline(tournament.getRegistrationDeadline());
 
 				Tournament updated = this.tournamentRepository.save(element);
+				guardarBanner(updated, tournament.getBanner());
 				log.info(
 					"Torneo ID {} actualizado. Nuevo nombre: '{}', Estado: '{}'",
 					updated.getTournamentId(),
@@ -221,6 +278,19 @@ public class TournamentServiceImpl implements TournamentService {
 				log.warn("Torneo con ID: {} no encontrado para actualizar", id);
 				return new TournamentException("Torneo no encontrado para actualizar");
 			});
+	}
+
+	@Transactional
+	@Override
+	public void archiveById(Long id) {
+		Tournament registro = findById(id);
+		if (registro.getArchivedAt() == null) {
+			registro.setArchivedAt(java.time.Instant.now());
+			if ("UPCOMING".equals(registro.getState()) || "IN_PROGRESS".equals(registro.getState())) {
+				registro.setState("CANCELLED");
+			}
+			tournamentRepository.save(registro);
+		}
 	}
 
 	@Transactional

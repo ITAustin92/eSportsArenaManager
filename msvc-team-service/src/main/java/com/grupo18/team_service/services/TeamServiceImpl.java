@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,7 +29,11 @@ public class TeamServiceImpl implements TeamService {
 	@Override
 	public List<Team> findAll() {
 		log.info("Obteniendo listado completo de equipos");
-		List<Team> equipos = this.equipoRepository.findAll();
+		List<Team> equipos = this.equipoRepository
+			.findAll()
+			.stream()
+			.filter(item -> item.getArchivedAt() == null)
+			.toList();
 		log.info("Se encontraron {} equipo(s) en total", equipos.size());
 		return equipos;
 	}
@@ -37,7 +42,11 @@ public class TeamServiceImpl implements TeamService {
 	@Override
 	public List<Team> findByJuegoPrincipalId(Long juegoId) {
 		log.info("Buscando equipos del juego ID: {}", juegoId);
-		List<Team> equipos = this.equipoRepository.findByJuegoPrincipalId(juegoId);
+		List<Team> equipos = this.equipoRepository
+			.findByJuegoPrincipalId(juegoId)
+			.stream()
+			.filter(item -> item.getArchivedAt() == null)
+			.toList();
 		log.info("Se encontraron {} equipo(s) para juego ID: {}", equipos.size(), juegoId);
 		return equipos;
 	}
@@ -46,7 +55,11 @@ public class TeamServiceImpl implements TeamService {
 	@Override
 	public List<Team> findByCapitanId(Long capitanId) {
 		log.info("Buscando equipos del capitán ID: {}", capitanId);
-		List<Team> equipos = this.equipoRepository.findByCapitanId(capitanId);
+		List<Team> equipos = this.equipoRepository
+			.findByCapitanId(capitanId)
+			.stream()
+			.filter(item -> item.getArchivedAt() == null)
+			.toList();
 		log.info("Se encontraron {} equipo(s) liderados por capitán ID: {}", equipos.size(), capitanId);
 		return equipos;
 	}
@@ -55,7 +68,11 @@ public class TeamServiceImpl implements TeamService {
 	@Override
 	public List<Team> findByEstado(String estado) {
 		log.info("Buscando equipos con estado: '{}'", estado);
-		List<Team> equipos = this.equipoRepository.findByEstado(estado);
+		List<Team> equipos = this.equipoRepository
+			.findByEstado(estado)
+			.stream()
+			.filter(item -> item.getArchivedAt() == null)
+			.toList();
 		log.info("Se encontraron {} equipo(s) con estado '{}'", equipos.size(), estado);
 		return equipos;
 	}
@@ -90,11 +107,26 @@ public class TeamServiceImpl implements TeamService {
 			equipo.getMiembros() != null ? equipo.getMiembros().size() : 0
 		);
 		validarJugadoresDuplicados(equipo.getMiembros());
-		validarEquipo(equipo);
+		validarEquipo(equipo, true);
+		if ("".equals(equipo.getPhoto())) {
+			equipo.setPhoto(null);
+		}
 
 		Team saved = this.equipoRepository.save(equipo);
 		log.info("Equipo '{}' creado exitosamente con ID: {}", saved.getNombre(), saved.getEquipoId());
 		return saved;
+	}
+
+	@Transactional
+	@Override
+	public void archiveById(Long id, Long captainId) {
+		Team registro = buscarParaModificar(id);
+		exigirCapitan(registro, captainId);
+		if (registro.getArchivedAt() == null) {
+			registro.setArchivedAt(java.time.Instant.now());
+			registro.setEstado("INACTIVO");
+			equipoRepository.save(registro);
+		}
 	}
 
 	@Transactional
@@ -114,6 +146,12 @@ public class TeamServiceImpl implements TeamService {
 		return this.equipoRepository
 			.findById(id)
 			.map(element -> {
+				if (element.getArchivedAt() != null) {
+					throw new org.springframework.web.server.ResponseStatusException(
+						HttpStatus.CONFLICT,
+						"El registro está eliminado"
+					);
+				}
 				if (
 					!element.getNombre().equals(equipo.getNombre()) &&
 					this.equipoRepository.findByNombre(equipo.getNombre()).isPresent()
@@ -126,9 +164,26 @@ public class TeamServiceImpl implements TeamService {
 					throw new TeamException("El nuevo nombre del equipo ya está ocupado");
 				}
 
+				if (
+					equipo.getExpectedRevision() != null &&
+					equipo.getExpectedRevision().longValue() != element.getRevision()
+				) {
+					throw new org.springframework.web.server.ResponseStatusException(
+						HttpStatus.CONFLICT,
+						"El equipo cambió. Vuelve a abrir el formulario"
+					);
+				}
+				if (
+					!java.util.Objects.equals(element.getJuegoPrincipalId(), equipo.getJuegoPrincipalId())
+				) {
+					throw new TeamException("No se puede cambiar el juego principal de un equipo existente");
+				}
 				validarJugadoresDuplicados(equipo.getMiembros());
-				validarEquipo(equipo);
+				validarEquipo(equipo, false);
 
+				if (equipo.getPhoto() != null) {
+					element.setPhoto(equipo.getPhoto().isEmpty() ? null : equipo.getPhoto());
+				}
 				element.setNombre(equipo.getNombre());
 				element.setCapitanId(equipo.getCapitanId());
 				element.setEstado(equipo.getEstado());
@@ -152,6 +207,72 @@ public class TeamServiceImpl implements TeamService {
 			});
 	}
 
+	@Transactional
+	@Override
+	public void leave(Long id, Long userId) {
+		quitarIntegrante(buscarParaModificar(id), userId);
+	}
+
+	@Transactional
+	@Override
+	public void removeMemberships(Long userId) {
+		for (Long id : equipoRepository.findIdsByMember(userId)) {
+			quitarIntegrante(buscarParaModificar(id), userId);
+		}
+	}
+
+	private void quitarIntegrante(Team equipo, Long userId) {
+		if (!equipo.getMiembros().removeIf(miembro -> userId.equals(miembro.getUsuarioId()))) {
+			return;
+		}
+		if (userId.equals(equipo.getCapitanId())) {
+			var sucesor = equipo
+				.getMiembros()
+				.stream()
+				.min(java.util.Comparator.comparing(MemberTeam::getMiembroId))
+				.orElse(null);
+			if (sucesor == null) {
+				equipo.setEstado("INACTIVO");
+				if (equipo.getArchivedAt() == null) {
+					equipo.setArchivedAt(java.time.Instant.now());
+				}
+			} else {
+				equipo.setCapitanId(sucesor.getUsuarioId());
+				sucesor.setRolDentroEquipo("Capitán");
+			}
+		}
+		equipoRepository.save(equipo);
+	}
+
+	private Team buscarParaModificar(Long id) {
+		return equipoRepository
+			.findForUpdate(id)
+			.orElseThrow(() -> new TeamException("Equipo no encontrado"));
+	}
+
+	private void exigirCapitan(Team equipo, Long captainId) {
+		if (captainId != null && !captainId.equals(equipo.getCapitanId())) {
+			throw new org.springframework.web.server.ResponseStatusException(
+				HttpStatus.FORBIDDEN,
+				"Solo el capitán puede modificar este equipo"
+			);
+		}
+	}
+
+	@Transactional
+	@Override
+	public Team updateByCaptain(Long id, Team equipo, Long captainId) {
+		Team actual = buscarParaModificar(id);
+		exigirCapitan(actual, captainId);
+		if ("SANCIONADO".equals(actual.getEstado()) || "SANCIONADO".equals(equipo.getEstado())) {
+			throw new org.springframework.web.server.ResponseStatusException(
+				HttpStatus.FORBIDDEN,
+				"Un equipo sancionado requiere revisión del administrador"
+			);
+		}
+		return updateById(id, equipo);
+	}
+
 	private void validarJugadoresDuplicados(List<MemberTeam> miembros) {
 		if (miembros != null && !miembros.isEmpty()) {
 			List<Long> idsRegistrados = new ArrayList<>();
@@ -170,13 +291,15 @@ public class TeamServiceImpl implements TeamService {
 		}
 	}
 
-	private void validarEquipo(Team equipo) {
+	private void validarEquipo(Team equipo, boolean juegoDebeEstarActivo) {
 		if (!java.util.Set.of("ACTIVO", "INACTIVO", "SANCIONADO").contains(equipo.getEstado())) {
 			throw new TeamException("Estado de equipo inválido");
 		}
-		var juego = juegos.getGameById(equipo.getJuegoPrincipalId());
-		if (juego == null || !"ACTIVO".equals(juego.getEstado())) {
-			throw new TeamException("El juego no existe o está inactivo");
+		if (juegoDebeEstarActivo) {
+			var juego = juegos.getGameById(equipo.getJuegoPrincipalId());
+			if (juego == null || !"ACTIVO".equals(juego.getEstado())) {
+				throw new TeamException("El juego no existe o está inactivo");
+			}
 		}
 		if (equipo.getMiembros() == null || equipo.getMiembros().isEmpty()) {
 			throw new TeamException("El capitán debe figurar entre los integrantes");

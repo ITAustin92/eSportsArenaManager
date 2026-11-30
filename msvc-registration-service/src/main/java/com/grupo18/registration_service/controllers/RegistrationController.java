@@ -46,6 +46,8 @@ public class RegistrationController {
 	}
 
 	@PostMapping
+	@ApiResponse(responseCode = "201", description = "Inscripción creada")
+	@io.swagger.v3.oas.annotations.security.SecurityRequirement(name = "bearer")
 	@Operation(
 		summary = "Guardado del registro",
 		description = "Método que guarda el registro en la DB"

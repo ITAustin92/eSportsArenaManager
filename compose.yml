@@ -3,6 +3,7 @@ x-entorno: &entorno
   EUREKA_URL: http://msvc-eureka:8761/eureka/
   JWT_SECRETO: ${JWT_SECRETO:?Define JWT_SECRETO en backend/.env}
   USER_SERVICE_URL: http://msvc-user-service:8000
+  TEAM_SERVICE_URL: http://msvc-team-service:8002
 
 services:
   msvc-eureka:

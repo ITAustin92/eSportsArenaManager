@@ -22,19 +22,22 @@ public class AuthService {
 	private final PasswordEncoder passwordEncoder;
 	private final JwtService jwtService;
 	private final PerfilClient perfilClient;
+	private final PerfilCuenta perfilCuenta;
 
 	public AuthService(
 		UsuarioRepository u,
 		RolRepository r,
 		PasswordEncoder p,
 		JwtService j,
-		PerfilClient perfilClient
+		PerfilClient perfilClient,
+		PerfilCuenta perfilCuenta
 	) {
 		this.usuarioRepository = u;
 		this.rolRepository = r;
 		this.passwordEncoder = p;
 		this.jwtService = j;
 		this.perfilClient = perfilClient;
+		this.perfilCuenta = perfilCuenta;
 	}
 
 	// Registro público: siempre ROLE_JUGADOR y perfil PLAYER en user-service.
@@ -47,8 +50,7 @@ public class AuthService {
 			request.getCorreo(),
 			"ROLE_JUGADOR"
 		);
-		perfilClient.exigirActivo(u.getPerfilId());
-		return construirRespuesta(u);
+		return sesionConPerfilActual(u);
 	}
 
 	@Transactional(readOnly = true)
@@ -64,8 +66,7 @@ public class AuthService {
 			HttpStatus.UNAUTHORIZED,
 			"Usuario o contraseña incorrectos"
 		);
-		perfilClient.exigirActivo(u.getPerfilId());
-		return construirRespuesta(u);
+		return sesionConPerfilActual(u);
 	}
 
 	// Renovación: recibe un token AÚN VIGENTE (ya validado por Spring Security) y entrega uno nuevo
@@ -77,8 +78,7 @@ public class AuthService {
 			.orElseThrow(() ->
 				new ResponseStatusException(HttpStatus.UNAUTHORIZED, "La cuenta ya no existe")
 			);
-		perfilClient.exigirActivo(u.getPerfilId());
-		return construirRespuesta(u);
+		return sesionConPerfilActual(u);
 	}
 
 	@Transactional(readOnly = true)
@@ -117,8 +117,32 @@ public class AuthService {
 			HttpStatus.CONFLICT,
 			"No puedes eliminar tu propia cuenta"
 		);
-		perfilClient.desactivar(u.getPerfilId());
+		perfilCuenta.retirar(u.getPerfilId());
 		usuarioRepository.delete(u);
+	}
+
+	@Transactional
+	public void eliminarPropia(String username) {
+		Usuario cuenta = usuarioRepository
+			.findByUsername(username)
+			.orElseThrow(() ->
+				new ResponseStatusException(HttpStatus.UNAUTHORIZED, "La cuenta ya no existe")
+			);
+		if (
+			!cuenta
+				.getRoles()
+				.stream()
+				.map(Rol::getNombre)
+				.collect(Collectors.toSet())
+				.equals(Set.of("ROLE_JUGADOR"))
+		) {
+			throw new ResponseStatusException(
+				HttpStatus.FORBIDDEN,
+				"Solo las cuentas de jugador se eliminan desde el perfil"
+			);
+		}
+		perfilCuenta.retirar(cuenta.getPerfilId());
+		usuarioRepository.delete(cuenta);
 	}
 
 	private Usuario crearCuenta(
@@ -175,6 +199,14 @@ public class AuthService {
 			u.getPerfilId(),
 			roles
 		);
+	}
+
+	private AuthResponse sesionConPerfilActual(Usuario u) {
+		String nombre = perfilClient.exigirActivo(u.getPerfilId());
+		if (nombre != null) {
+			u.setNombre(nombre);
+		}
+		return construirRespuesta(u);
 	}
 
 	private AuthResponse construirRespuesta(Usuario u) {

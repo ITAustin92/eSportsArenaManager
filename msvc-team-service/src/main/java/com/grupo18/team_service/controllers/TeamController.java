@@ -5,13 +5,11 @@ import com.grupo18.team_service.models.Team;
 import com.grupo18.team_service.security.UsuarioActual;
 import com.grupo18.team_service.services.TeamService;
 import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
-import io.swagger.v3.oas.annotations.tags.Tag;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -24,7 +22,6 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
-@Tag(name = "Teams V1", description = "CRUD de equipos y miembros")
 @RestController
 @RequestMapping("/api/v1/teams")
 @Validated
@@ -179,18 +176,43 @@ public class TeamController {
 		@Valid @RequestBody Team equipo,
 		@Parameter(hidden = true) Authentication autenticacion
 	) {
-		if (!UsuarioActual.esAdmin(autenticacion)) {
-			Long yo = exigirCapitan(id, autenticacion);
-			equipo.setCapitanId(yo);
-			if ("SANCIONADO".equals(teamService.findById(id).getEstado())) {
-				throw new ResponseStatusException(
-					HttpStatus.FORBIDDEN,
-					"Un equipo sancionado requiere revisión del administrador"
-				);
-			}
+		if (UsuarioActual.esAdmin(autenticacion)) {
+			asegurarCapitanEnMiembros(equipo);
+			return ResponseEntity.ok(teamService.updateById(id, equipo));
 		}
+		Long yo = UsuarioActual.exigirUserId(autenticacion);
+		equipo.setCapitanId(yo);
 		asegurarCapitanEnMiembros(equipo);
-		return ResponseEntity.status(HttpStatus.OK).body(teamService.updateById(id, equipo));
+		return ResponseEntity.ok(teamService.updateByCaptain(id, equipo, yo));
+	}
+
+	@DeleteMapping("/{id}/membership")
+	@io.swagger.v3.oas.annotations.security.SecurityRequirement(name = "bearer")
+	public ResponseEntity<Void> leave(@PathVariable Long id, Authentication autenticacion) {
+		teamService.leave(id, UsuarioActual.exigirUserId(autenticacion));
+		return ResponseEntity.noContent().build();
+	}
+
+	@DeleteMapping("/members/{id}")
+	@io.swagger.v3.oas.annotations.security.SecurityRequirement(name = "bearer")
+	public ResponseEntity<Void> removeMemberships(@PathVariable Long id) {
+		teamService.removeMemberships(id);
+		return ResponseEntity.noContent().build();
+	}
+
+	@DeleteMapping("/{id}/archive")
+	@io.swagger.v3.oas.annotations.security.SecurityRequirement(name = "bearer")
+	@Operation(summary = "Eliminar equipo de los listados conservando su historial")
+	@ApiResponse(responseCode = "204", description = "Registro retirado")
+	public ResponseEntity<Void> archive(
+		@PathVariable Long id,
+		@Parameter(hidden = true) Authentication autenticacion
+	) {
+		teamService.archiveById(
+			id,
+			UsuarioActual.esAdmin(autenticacion) ? null : UsuarioActual.exigirUserId(autenticacion)
+		);
+		return ResponseEntity.noContent().build();
 	}
 
 	@DeleteMapping("/{id}")

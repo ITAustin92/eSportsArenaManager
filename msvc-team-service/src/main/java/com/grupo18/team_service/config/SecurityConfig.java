@@ -69,7 +69,12 @@ public class SecurityConfig {
 					.hasAnyRole("ADMIN", "JUGADOR")
 					.requestMatchers(HttpMethod.PUT, "/api/v1/teams/*")
 					.hasAnyRole("ADMIN", "JUGADOR")
-					.requestMatchers(HttpMethod.DELETE, "/api/v1/teams/*")
+					.requestMatchers(
+						HttpMethod.DELETE,
+						"/api/v1/teams/*",
+						"/api/v1/teams/*/membership",
+						"/api/v1/teams/*/archive"
+					)
 					.hasAnyRole("ADMIN", "JUGADOR")
 					// Resto de escrituras (v2): solo ADMIN
 					.requestMatchers("/api/v1/teams/**", "/api/v2/teams/**")

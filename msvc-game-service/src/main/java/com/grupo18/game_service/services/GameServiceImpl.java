@@ -6,6 +6,7 @@ import com.grupo18.game_service.repositories.GameRepository;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,7 +21,11 @@ public class GameServiceImpl implements GameService {
 	@Override
 	public List<Game> findAll() {
 		log.info("Obteniendo listado completo de juegos");
-		List<Game> game = gameRepository.findAll();
+		List<Game> game = gameRepository
+			.findAll()
+			.stream()
+			.filter(item -> item.getArchivedAt() == null)
+			.toList();
 		log.info("Se encontraron {} juego(s) en total", game.size());
 		return game;
 	}
@@ -29,7 +34,11 @@ public class GameServiceImpl implements GameService {
 	@Override
 	public List<Game> findByEstado(String estado) {
 		log.info("Buscando juegos con estado: {}", estado);
-		List<Game> juegos = this.gameRepository.findByEstado(estado);
+		List<Game> juegos = this.gameRepository
+			.findByEstado(estado)
+			.stream()
+			.filter(item -> item.getArchivedAt() == null)
+			.toList();
 		log.info("Se encontraron {} juego(s) con estado: {}", juegos.size(), estado);
 		return juegos;
 	}
@@ -64,6 +73,17 @@ public class GameServiceImpl implements GameService {
 
 	@Transactional
 	@Override
+	public void archiveById(Long id) {
+		Game registro = findById(id);
+		if (registro.getArchivedAt() == null) {
+			registro.setArchivedAt(java.time.Instant.now());
+			registro.setEstado("INACTIVO");
+			gameRepository.save(registro);
+		}
+	}
+
+	@Transactional
+	@Override
 	public void deleteById(Long id) {
 		log.info("Intentando desactivar juego con ID: {}", id);
 		Game juego = this.findById(id);
@@ -79,6 +99,12 @@ public class GameServiceImpl implements GameService {
 		return this.gameRepository
 			.findById(id)
 			.map(element -> {
+				if (element.getArchivedAt() != null) {
+					throw new org.springframework.web.server.ResponseStatusException(
+						HttpStatus.CONFLICT,
+						"El registro está eliminado"
+					);
+				}
 				if (
 					!java.util.Objects.equals(element.getNombre(), juego.getNombre()) &&
 					this.gameRepository.findByNombre(juego.getNombre()).isPresent()

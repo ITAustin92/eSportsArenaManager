@@ -11,5 +11,9 @@ public interface TeamService {
 	Team findById(Long id);
 	Team save(Team equipo);
 	void deleteById(Long id);
+	void archiveById(Long id, Long captainId);
 	Team updateById(Long id, Team equipo);
+	Team updateByCaptain(Long id, Team equipo, Long captainId);
+	void leave(Long id, Long userId);
+	void removeMemberships(Long userId);
 }

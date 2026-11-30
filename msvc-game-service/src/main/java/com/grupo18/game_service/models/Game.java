@@ -45,6 +45,11 @@ public class Game {
 
 	private String imagen;
 
+	@com.fasterxml.jackson.annotation.JsonProperty(
+		access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY
+	)
+	private java.time.Instant archivedAt;
+
 	@Embedded
 	private Audit audit = new Audit();
 }

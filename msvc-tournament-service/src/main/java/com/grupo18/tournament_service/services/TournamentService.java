@@ -11,5 +11,7 @@ public interface TournamentService {
 	List<Tournament> findByOrganizerId(Long organizerId);
 	List<Tournament> findByState(String state);
 	Tournament updateById(Long id, Tournament tournament);
+	com.grupo18.tournament_service.models.TournamentBanner getBanner(Long id);
 	void deleteById(Long id);
+	void archiveById(Long id);
 }

@@ -162,6 +162,25 @@ public class TournamentController {
 		return ResponseEntity.status(HttpStatus.OK).body(tournamentService.updateById(id, tournament));
 	}
 
+	@GetMapping("/{id}/banner")
+	@Operation(summary = "Obtener el banner de un torneo")
+	public ResponseEntity<byte[]> getBanner(@PathVariable Long id) {
+		var banner = tournamentService.getBanner(id);
+		return ResponseEntity.ok()
+			.contentType(org.springframework.http.MediaType.parseMediaType(banner.getContentType()))
+			.cacheControl(org.springframework.http.CacheControl.noCache())
+			.body(java.util.Base64.getDecoder().decode(banner.getContentBase64()));
+	}
+
+	@DeleteMapping("/{id}/archive")
+	@io.swagger.v3.oas.annotations.security.SecurityRequirement(name = "bearer")
+	@Operation(summary = "Eliminar torneo de los listados conservando su historial")
+	@ApiResponse(responseCode = "204", description = "Registro retirado")
+	public ResponseEntity<Void> archive(@PathVariable Long id) {
+		tournamentService.archiveById(id);
+		return ResponseEntity.noContent().build();
+	}
+
 	@DeleteMapping("/{id}")
 	@Operation(
 		summary = "Borrado del torneo",
